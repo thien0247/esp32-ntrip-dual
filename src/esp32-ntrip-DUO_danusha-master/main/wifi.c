@@ -28,6 +28,7 @@
 #include <freertos/FreeRTOS.h>
 #include <esp_wifi.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <string.h>
 #include <lwip/apps/mdns.h>
 #include <math.h>
@@ -305,8 +306,12 @@ void wifi_init() {
         ap_ssid_len--; // Remove null terminator from length
         config_ap.ap.ssid_len = ap_ssid_len;
         if (ap_ssid_len == 0) {
-            // Generate a default AP SSID and store
-            snprintf((char *) config_ap.ap.ssid, sizeof(config_ap.ap.ssid), "ntrip-DUO_danusha");
+            // Generate a default AP SSID: gnss.vn-{4 chữ cái cuối của MAC}
+            uint8_t mac[6];
+            esp_efuse_mac_get_default(mac);
+            // Lấy 4 ký tự hex cuối (2 bytes cuối của MAC)
+            snprintf((char *) config_ap.ap.ssid, sizeof(config_ap.ap.ssid), 
+                     "gnss.vn-%02x%02x", mac[4], mac[5]);
             config_ap.ap.ssid_len = strlen((char *) config_ap.ap.ssid);
 
             config_set_str(KEY_CONFIG_WIFI_AP_SSID, (char *) config_ap.ap.ssid);

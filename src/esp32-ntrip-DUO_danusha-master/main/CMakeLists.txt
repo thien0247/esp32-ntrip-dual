@@ -11,6 +11,7 @@ idf_component_register(SRCS "main.c"
 		"util.c"
 		"web_server.c"
 		"wifi.c"
+		"mqtt_service.c"
 		"interface/ntrip_server.c"
 		"interface/ntrip_server_2.c"
 		"interface/socket_server.c"
@@ -18,7 +19,8 @@ idf_component_register(SRCS "main.c"
 
 		"protocol/nmea.c"
         INCLUDE_DIRS "include"
-		REQUIRES esp_netif app_update driver esp_wifi nvs_flash espcoredump tcp_transport esp_http_server mbedtls json vfs spiffs lwip button sdmmc fatfs)
+		REQUIRES esp_netif app_update driver esp_wifi nvs_flash espcoredump tcp_transport esp_http_server mbedtls json vfs spiffs lwip button sdmmc fatfs
+		PRIV_REQUIRES esp_http_client esp_https_ota mqtt)
 
 # Create SPIFFS image with explicit parameters matching ESP32-S3
 spiffs_create_partition_image(www ../www FLASH_IN_PROJECT)

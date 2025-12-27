@@ -3,6 +3,35 @@
 
 #include <stddef.h>
 
+//new
+typedef struct {
+    // --- Các biến cũ của dự án (Wifi, NTRIP Caster...) giữ nguyên ---
+    char wifi_ssid[32];
+    char wifi_pass[64];
+    char ntrip_caster[64];
+    int ntrip_port;
+    char ntrip_mountpoint[32];
+    char ntrip_user[32];
+    char ntrip_pass[32];
+    // ...
+
+    // --- CÁC BIẾN MỚI CHO MQTT & QUẢN LÝ ---
+    uint8_t mqtt_enable;        // 1: Bật, 0: Tắt
+    char mqtt_primary[64];      // Server chính
+    char mqtt_backup[64];       // Server dự phòng
+    int mqtt_interval;          // Chu kỳ gửi Heartbeat (giây)
+    char device_role[10];       // "base" hoặc "rover"
+    char device_name[64];       // Tên thiết bị (mặc định = id)
+
+    // Tọa độ tĩnh cho Base (Fixed Position)
+    double fixed_lat;
+    double fixed_lon;
+    double fixed_alt;
+
+} config_t;
+
+
+
 typedef enum {
     CONFIG_ITEM_TYPE_BOOL = 0,
     CONFIG_ITEM_TYPE_INT8,
@@ -199,5 +228,11 @@ bool is_socket_client_tcp(void);
 const char* get_socket_client_host(void);
 int get_socket_client_port(void);
 const char* get_socket_client_connect_message(void);
+
+
+// Khai báo hàm lưu config để các file khác gọi được
+void config_save(config_t *config);
+void config_load_default(config_t *config);
+
 
 #endif //ESP32_XBEE_CONFIG_H

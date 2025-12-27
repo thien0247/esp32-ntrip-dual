@@ -22,3 +22,5 @@ if(DEFINED ENV{IDF_TARGET})
 else()
     project(esp32-ntrip-duo)
 endif()
+
+#new

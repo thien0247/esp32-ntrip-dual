@@ -49,8 +49,8 @@
 #define DEFAULT_UART_RTS_PIN GPIO_NUM_5     // ESP32-C3: RTS - GPIO5
 #define DEFAULT_UART_CTS_PIN GPIO_NUM_6     // ESP32-C3: CTS - GPIO6
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
-#define DEFAULT_UART_TX_PIN GPIO_NUM_43     // ESP32-S3: TX - GPIO43
-#define DEFAULT_UART_RX_PIN GPIO_NUM_44     // ESP32-S3: RX - GPIO44
+#define DEFAULT_UART_TX_PIN GPIO_NUM_17     // ESP32-S3: TX - GPIO17
+#define DEFAULT_UART_RX_PIN GPIO_NUM_18     // ESP32-S3: RX - GPIO18
 #define DEFAULT_UART_RTS_PIN GPIO_NUM_16    // ESP32-S3: RTS - GPIO16
 #define DEFAULT_UART_CTS_PIN GPIO_NUM_15    // ESP32-S3: CTS - GPIO15
 #elif defined(CONFIG_IDF_TARGET_ESP32C6)
@@ -70,6 +70,8 @@ static const char *TAG = "CONFIG";          // Тег для логирован�
 static const char *STORAGE = "config";      // Имя пространства NVS для хранения конфигурации
 
 nvs_handle_t config_handle;                     // Дескриптор хранилища NVS для работы с конфигурацией
+config_t config;                                // Global runtime configuration (stored as a blob in NVS)
+
 
 /// Таблица элементов конфигурации ESP32 NTRIP Duo
 /// Содержит все настройки устройства с их типами данных и значениями по умолчанию
@@ -485,7 +487,22 @@ esp_err_t config_init() {
 
     // Открытие дескриптора NVS для пространства конфигурации
     ESP_LOGD(TAG, "Opening Non-Volatile Storage (NVS) handle '%s'... ", STORAGE);
-    return nvs_open(STORAGE, NVS_READWRITE, &config_handle);
+    esp_err_t r = nvs_open(STORAGE, NVS_READWRITE, &config_handle);
+    if (r != ESP_OK) return r;
+
+    /* Load defaults into the global config, then override with saved blob if present */
+    config_load_default(&config);
+    size_t sz = sizeof(config_t);
+    esp_err_t ret = nvs_get_blob(config_handle, "device_config", &config, &sz);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "Loaded configuration from NVS (size=%d)", (int)sz);
+    } else if (ret == ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGI(TAG, "No saved configuration found in NVS; using defaults");
+    } else {
+        ESP_LOGW(TAG, "Failed to read configuration blob from NVS: %d", ret);
+    }
+
+    return ESP_OK; 
 }
 
 /// Сброс конфигурации к заводским настройкам
@@ -744,4 +761,35 @@ const char* get_socket_client_connect_message(void) {
         return socket_client_connect_msg_buffer;
     }
     return "";
+}
+
+// Save the entire runtime configuration to NVS as a blob
+void config_save(config_t *cfg) {
+    if (cfg == NULL) return;
+    esp_err_t err = nvs_set_blob(config_handle, "device_config", cfg, sizeof(config_t));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to save configuration blob: %d", err);
+        return;
+    }
+    err = nvs_commit(config_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to commit configuration to NVS: %d", err);
+    }
+}
+
+//new
+void config_load_default(config_t *config) {
+    // ... load các biến cũ ...
+
+    // --- MẶC ĐỊNH CHO MQTT ---
+    config->mqtt_enable = 1;
+    strcpy(config->mqtt_primary, "mqtt://m.gnss.io.vn:1883");
+    strcpy(config->mqtt_backup, "mqtt://m.ntrip.io.vn:1883");
+    config->mqtt_interval = 30; // 30 giây gửi 1 lần
+    strcpy(config->device_role, "base");
+    config->device_name[0] = '\0'; // Sẽ được set = id trong generate_mqtt_auth_info()
+
+    config->fixed_lat = 0.0;
+    config->fixed_lon = 0.0;
+    config->fixed_alt = 0.0;
 }

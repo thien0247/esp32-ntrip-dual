@@ -50,7 +50,10 @@
 #include "uart.h"
 #include "interface/ntrip.h"
 #include "tasks.h"
-#include "mqtt_integration.h"
+
+//new
+#include "mqtt_service.h"
+
 
 // GPIO пины кнопки сброса для различных типов чипов ESP32
 #ifdef CONFIG_IDF_TARGET_ESP32
@@ -127,7 +130,9 @@ void app_main()
 
     // Инициализация системы конфигурации (NVS) и UART
     config_init();
+    vTaskDelay(pdMS_TO_TICKS(5));  // Yield after config init
     uart_init();
+    vTaskDelay(pdMS_TO_TICKS(5));  // Yield after UART init
 
     // Получение причины последнего сброса ESP32
     esp_reset_reason_t reset_reason = esp_reset_reason();
@@ -139,6 +144,9 @@ void app_main()
 
     // Отправка NMEA сообщения о начале инициализации в UART
     uart_nmea("$PESP,INIT,START,%s,%s", app_desc->version, reset_reason_name(reset_reason));
+    
+    // Yield to allow idle task to run and feed interrupt watchdog
+    vTaskDelay(pdMS_TO_TICKS(10));
 
     // Вывод красивого баннера с информацией о прошивке в лог
     ESP_LOGI(TAG, "╔══════════════════════════════════════════════╗");
@@ -156,6 +164,15 @@ void app_main()
 
     // Создание основного цикла событий ESP-IDF
     esp_event_loop_create_default();
+    
+    // Yield immediately after event loop creation
+    vTaskDelay(pdMS_TO_TICKS(10));
+    
+    // Start UART task after event loop is ready
+    uart_start_task();
+    
+    // Yield to allow idle task to run and feed interrupt watchdog
+    vTaskDelay(pdMS_TO_TICKS(50));
 
     // Пауза 2.5 секунды, затем переключение светодиода в режим мигания
     vTaskDelay(pdMS_TO_TICKS(2500));
@@ -198,11 +215,16 @@ void app_main()
     // NMEA сообщение о завершении инициализации
     uart_nmea("$PESP,INIT,COMPLETE");
 
+    // Небольшая задержка для стабилизации системы и работы idle задачи
+    vTaskDelay(pdMS_TO_TICKS(100));
+
     // Ожидание получения IP адреса (WiFi подключение)
     wait_for_ip();
 
-    // Инициализация MQTT клиента (если сконфигурирован в настройках)
-    mqtt_integration_init();
+    // Khởi động MQTT SAU KHI WiFi đã có IP (Chạy Core 0)
+    ESP_LOGI("MAIN", "WiFi connected, starting MQTT Service...");
+    mqtt_service_start();
+
     // Настройка и запуск SNTP клиента для синхронизации времени
     esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);             // Режим периодического опроса
     esp_sntp_setservername(0, "pool.ntp.org");               // Публичный пул NTP серверов
