@@ -305,8 +305,23 @@ void wifi_init() {
         ap_ssid_len--; // Remove null terminator from length
         config_ap.ap.ssid_len = ap_ssid_len;
         if (ap_ssid_len == 0) {
-            // Generate a default AP SSID and store
-            snprintf((char *) config_ap.ap.ssid, sizeof(config_ap.ap.ssid), "ntrip-DUO_danusha");
+            // Generate a default AP SSID: gnss.vn-{4 ký tự cuối MAC}
+            const char *mac = config_get_device_mac();
+            if (mac != NULL && strlen(mac) >= 4) {
+                // Lấy 4 ký tự cuối của MAC (lowercase)
+                const char *mac_last4 = mac + strlen(mac) - 4;
+                char mac_last4_lower[5];
+                for (int i = 0; i < 4; i++) {
+                    mac_last4_lower[i] = (mac_last4[i] >= 'A' && mac_last4[i] <= 'Z') 
+                                         ? (mac_last4[i] - 'A' + 'a') 
+                                         : mac_last4[i];
+                }
+                mac_last4_lower[4] = '\0';
+                snprintf((char *) config_ap.ap.ssid, sizeof(config_ap.ap.ssid), "gnss.vn-%s", mac_last4_lower);
+            } else {
+                // Fallback nếu không lấy được MAC
+                snprintf((char *) config_ap.ap.ssid, sizeof(config_ap.ap.ssid), "gnss.vn-xxxx");
+            }
             config_ap.ap.ssid_len = strlen((char *) config_ap.ap.ssid);
 
             config_set_str(KEY_CONFIG_WIFI_AP_SSID, (char *) config_ap.ap.ssid);

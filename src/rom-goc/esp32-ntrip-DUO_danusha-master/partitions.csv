@@ -1,12 +1,13 @@
 # Name,   Type, SubType, Offset,  Size, Flags
-# ESP32-S3 16MB Flash Layout with OTA, SPIFFS, and Core Dump
+# ESP32 4MB Flash Layout with OTA, SPIFFS, and Core Dump
 #
-# Total size: 16MB (0x1000000)
+# Total size: 4MB (0x400000)
+# Optimized for ESP32-D0WD-V3 with 4MB flash
 
 nvs,      data, nvs,     ,        64K,
 otadata,  data, ota,     ,        8K,
 phy_init, data, phy,     ,        4K,
-ota_0,    app,  ota_0,   ,        5M,
-ota_1,    app,  ota_1,   ,        5M,
-www,      data, spiffs,  ,        4M,
-coredump, data, coredump,,        256K
+ota_0,    app,  ota_0,   ,        1536K,
+ota_1,    app,  ota_1,   ,        1536K,
+www,      data, spiffs,  ,        768K,
+coredump, data, coredump,,        64K

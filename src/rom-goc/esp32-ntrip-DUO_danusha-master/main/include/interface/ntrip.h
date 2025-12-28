@@ -15,6 +15,13 @@
 void ntrip_server_init();
 void ntrip_server_2_init();
 
+// Get task handles for CPU core monitoring
+TaskHandle_t ntrip_server_get_task_handle(void);
+TaskHandle_t ntrip_server_2_get_task_handle(void);
+
+// Get CPU core for NTRIP servers (always 1 - APP_CPU)
+int ntrip_server_get_cpu_core(void);
+int ntrip_server_2_get_cpu_core(void);
 
 bool ntrip_response_ok(void *response);
 bool ntrip_response_sourcetable_ok(void *response);

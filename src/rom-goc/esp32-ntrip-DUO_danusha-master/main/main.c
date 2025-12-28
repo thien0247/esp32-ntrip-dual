@@ -104,30 +104,43 @@ void app_main()
 {
     // Инициализация системы статусных светодиодов
     status_led_init();
+    vTaskDelay(pdMS_TO_TICKS(10));  // Yield after status LED init
     // Добавление белого светодиода с плавным затуханием (старт системы)
     status_led_handle_t status_led = status_led_add(0xFFFFFF33, STATUS_LED_FADE, 250, 2500, 0);
+    vTaskDelay(pdMS_TO_TICKS(10));  // Yield after status LED add
 
     // Инициализация системы логирования
     log_init();
+    vTaskDelay(pdMS_TO_TICKS(10));  // Yield after log init
     esp_log_set_vprintf(log_vprintf);                         // Перенаправление логов
     // Установка уровней логирования (подавление избыточных сообщений)
     esp_log_level_set("gpio", ESP_LOG_WARN);
     esp_log_level_set("system_api", ESP_LOG_WARN);
     esp_log_level_set("wifi", ESP_LOG_WARN);
     esp_log_level_set("esp_netif_handlers", ESP_LOG_WARN);
+    // Keep WEB server logs at INFO level for debugging
+    esp_log_level_set("WEB", ESP_LOG_INFO);
+    vTaskDelay(pdMS_TO_TICKS(10));  // Yield after log level setup
 
     // Проверка core dump после возможного краха системы
-    core_dump_check();
+    // Temporarily disabled to debug interrupt watchdog timeout
+    // Note: esp_core_dump_image_get() may read flash and cause interrupt watchdog timeout
+    // core_dump_check();
+    vTaskDelay(pdMS_TO_TICKS(50));  // Yield to prevent interrupt watchdog timeout
 
     // Создание задачи обработки кнопки сброса (приоритет определён в tasks.h)
     xTaskCreate(reset_button_task, "reset_button", 4096, NULL, TASK_PRIORITY_RESET_BUTTON, NULL);
+    vTaskDelay(pdMS_TO_TICKS(10));  // Yield after task creation
 
     // Инициализация статистики потоков данных
     stream_stats_init();
+    vTaskDelay(pdMS_TO_TICKS(10));  // Yield after stream stats init
 
     // Инициализация системы конфигурации (NVS) и UART
     config_init();
+    vTaskDelay(pdMS_TO_TICKS(50));  // Yield after config init (NVS may read flash)
     uart_init();
+    vTaskDelay(pdMS_TO_TICKS(50));  // Yield after UART init
 
     // Получение причины последнего сброса ESP32
     esp_reset_reason_t reset_reason = esp_reset_reason();
@@ -182,7 +195,9 @@ void app_main()
     wifi_init();
 
     // Запуск веб-сервера для конфигурации
+    ESP_LOGI(TAG, "Initializing web server...");
     web_server_init();
+    ESP_LOGI(TAG, "Web server initialization completed");
 
     // Инициализация основных NTRIP серверов (двойной режим)
     ntrip_server_init();                                      // Первичный NTRIP сервер

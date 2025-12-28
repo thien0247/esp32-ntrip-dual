@@ -131,6 +131,22 @@ The firmware includes full TCP/UDP socket functionality:
 - **Issue Tracker**: [GitHub Issues](https://github.com/danusha2345/esp32-ntrip-DUO_danusha/issues)
 - **Contributing**: Pull requests are welcome!
 
+## 🛠️ Development Guidelines
+
+### Bộ Quy Chuẩn Kỹ Thuật
+
+Dự án này tuân thủ **Bộ Quy Chuẩn Kỹ Thuật** để đảm bảo chất lượng code và quy trình phát triển nhất quán.
+
+**📖 [Xem chi tiết Bộ Quy Chuẩn Kỹ Thuật](./docs/RULES.md)**
+
+Bộ quy chuẩn bao gồm:
+- **Phân loại nhiệm vụ**: Tư vấn, Xây mới, Sửa lỗi, Tối ưu
+- **Quy trình làm việc** cho từng loại nhiệm vụ
+- **Nguyên tắc chất lượng code** và best practices
+- **Quy trình tổng quát** từ nhận yêu cầu đến giao hàng
+
+Tất cả contributors và developers làm việc trên dự án này cần đọc và tuân thủ các quy tắc trong tài liệu này.
+
 ## 📝 Notes
 
 - Default WiFi AP name: **ntrip-DUO_danusha**

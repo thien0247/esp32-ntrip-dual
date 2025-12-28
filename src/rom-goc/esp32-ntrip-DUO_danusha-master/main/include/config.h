@@ -58,6 +58,9 @@ typedef struct config_item {
 
 #define CONFIG_VALUE_UNCHANGED "\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a"
 
+// Device
+#define KEY_CONFIG_DEVICE_MAC "dev_mac"
+
 // Admin
 #define KEY_CONFIG_ADMIN_AUTH "adm_auth"
 #define KEY_CONFIG_ADMIN_USERNAME "adm_user"
@@ -199,6 +202,8 @@ esp_err_t config_get_primitive(const config_item_t *item, void *out_value);
 
 esp_err_t config_commit();
 void config_restart();
+
+const char* config_get_device_mac(void);
 
 // Socket configuration helper functions
 bool is_socket_server_enabled(void);

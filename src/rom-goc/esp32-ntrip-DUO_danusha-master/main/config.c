@@ -36,6 +36,8 @@
 #include <tasks.h>
 #include "config.h"
 #include <esp_netif.h>
+#include <esp_mac.h>
+#include <esp_random.h>
 
 // Определения GPIO пинов UART по умолчанию для различных типов чипов ESP32
 #ifdef CONFIG_IDF_TARGET_ESP32
@@ -75,6 +77,13 @@ nvs_handle_t config_handle;                     // Дескриптор хран
 /// Содержит все настройки устройства с их типами данных и значениями по умолчанию
 /// Каждый элемент включает ключ, тип данных, значение по умолчанию и флаг секретности
 const config_item_t CONFIG_ITEMS[] = {
+        // ==================== Device Parameters ====================
+        {
+                .key = KEY_CONFIG_DEVICE_MAC,               // Device MAC address
+                .type = CONFIG_ITEM_TYPE_STRING,
+                .def.str = ""                               // Empty by default, will be populated on first boot
+        },
+
         // ==================== Параметры администратора ====================
         {
                 .key = KEY_CONFIG_ADMIN_AUTH,               // Тип авторизации администратора
@@ -517,6 +526,53 @@ esp_err_t config_set_blob(const char *key, char *value, size_t length) {
     return nvs_set_blob(config_handle, key, value, length);
 }
 
+static char device_mac_string[13] = {0}; // Buffer for "AABBCCDDEEFF\0"
+
+const char* config_get_device_mac(void) {
+    return device_mac_string;
+}
+
+static esp_err_t config_load_or_set_device_mac(void) {
+    const config_item_t *item = CONF_ITEM(KEY_CONFIG_DEVICE_MAC);
+    size_t length = sizeof(device_mac_string);
+    esp_err_t ret = config_get_str_blob(item, device_mac_string, &length);
+
+    if (ret == ESP_OK && strlen(device_mac_string) > 0) {
+        ESP_LOGI(TAG, "Device MAC loaded from NVS: %s", device_mac_string);
+        return ESP_OK;
+    }
+
+    ESP_LOGW(TAG, "Device MAC not found in NVS, reading from hardware...");
+    uint8_t mac_addr[6];
+    ret = esp_efuse_mac_get_default(mac_addr);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to get base MAC address from EFUSE, using random MAC. (%s)", esp_err_to_name(ret));
+        // Fallback to random MAC if efuse is broken
+        esp_fill_random(mac_addr, sizeof(mac_addr));
+    }
+
+    snprintf(device_mac_string, sizeof(device_mac_string), "%02X%02X%02X%02X%02X%02X",
+             mac_addr[0], mac_addr[1], mac_addr[2], mac_addr[3], mac_addr[4], mac_addr[5]);
+
+    ESP_LOGI(TAG, "Read device MAC from hardware: %s", device_mac_string);
+
+    ret = config_set_str(KEY_CONFIG_DEVICE_MAC, device_mac_string);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to save device MAC to NVS: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    ret = config_commit();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to commit device MAC to NVS: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    ESP_LOGI(TAG, "Device MAC saved to NVS.");
+    return ESP_OK;
+}
+
+
 /// Инициализация модуля конфигурации
 /// Инициализирует NVS (Non-Volatile Storage) для хранения настроек устройства
 /// @return ESP_OK при успешной инициализации, код ошибки в противном случае
@@ -532,7 +588,11 @@ esp_err_t config_init() {
 
     // Открытие дескриптора NVS для пространства конфигурации
     ESP_LOGD(TAG, "Opening Non-Volatile Storage (NVS) handle '%s'... ", STORAGE);
-    return nvs_open(STORAGE, NVS_READWRITE, &config_handle);
+    esp_err_t err_open = nvs_open(STORAGE, NVS_READWRITE, &config_handle);
+    if (err_open == ESP_OK) {
+        config_load_or_set_device_mac();
+    }
+    return err_open;
 }
 
 /// Сброс конфигурации к заводским настройкам

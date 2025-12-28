@@ -28,6 +28,7 @@
 #include <esp_event.h>
 #include <esp_log.h>
 #include <string.h>
+#include <inttypes.h>
 #include <protocol/nmea.h>
 #include <stream_stats.h>
 
@@ -65,6 +66,7 @@ void uart_unregister_write_handler(esp_event_handler_t event_handler) {
 
 static int uart_port = -1;
 static bool uart_log_forward = false;
+static int32_t last_read_result = 0;  // Last UART read operation result
 
 static stream_stats_handle_t stream_stats;
 
@@ -74,6 +76,7 @@ void uart_init() {
     uart_log_forward = config_get_bool1(CONF_ITEM(KEY_CONFIG_UART_LOG_FORWARD));
 
     uart_port = config_get_u8(CONF_ITEM(KEY_CONFIG_UART_NUM));
+    ESP_LOGI(TAG, "Initializing UART port %d", uart_port);
 
     uart_hw_flowcontrol_t flow_ctrl;
     bool flow_ctrl_rts = config_get_bool1(CONF_ITEM(KEY_CONFIG_UART_FLOW_CTRL_RTS));
@@ -107,23 +110,49 @@ void uart_init() {
 
     stream_stats = stream_stats_new("uart");
 
+    ESP_LOGI(TAG, "UART initialized: port=%d, baud=%d, tx_pin=%d, rx_pin=%d, rts_pin=%d, cts_pin=%d",
+             uart_port, uart_config.baud_rate,
+             config_get_u8(CONF_ITEM(KEY_CONFIG_UART_TX_PIN)),
+             config_get_u8(CONF_ITEM(KEY_CONFIG_UART_RX_PIN)),
+             config_get_u8(CONF_ITEM(KEY_CONFIG_UART_RTS_PIN)),
+             config_get_u8(CONF_ITEM(KEY_CONFIG_UART_CTS_PIN)));
+
     xTaskCreate(uart_task, "uart_task", 8192, NULL, TASK_PRIORITY_UART, NULL);
 }
 
 static void uart_task(void *ctx) {
     uint8_t buffer[UART_BUFFER_SIZE];
+    uint32_t total_bytes_received = 0;
+    uint32_t last_log_time = 0;
+
+    ESP_LOGI(TAG, "UART task started, waiting for data on port %d", uart_port);
 
     while (true) {
         int32_t len = uart_read_bytes(uart_port, buffer, sizeof(buffer), pdMS_TO_TICKS(50));
+        last_read_result = len;  // Store last read result for status monitoring
         if (len < 0) {
-            ESP_LOGE(TAG, "Error reading from UART");
+            ESP_LOGE(TAG, "Error reading from UART port %d: %" PRId32, uart_port, len);
+            vTaskDelay(pdMS_TO_TICKS(100));  // Delay before retry on error
         } else if (len == 0) {
+            // No data received, log periodically (every 10 seconds) to confirm task is running
+            uint32_t current_time = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            if (current_time - last_log_time > 10000) {
+                ESP_LOGD(TAG, "UART task running, waiting for data (total received: %" PRIu32 " bytes)", total_bytes_received);
+                last_log_time = current_time;
+            }
             continue;
         }
 
+        // Data received
+        total_bytes_received += len;
+        ESP_LOGD(TAG, "Received %" PRId32 " bytes from UART (total: %" PRIu32 " bytes)", len, total_bytes_received);
+
         stream_stats_increment(stream_stats, len, 0);
 
-        esp_event_post(UART_EVENT_READ, len, &buffer, len, portMAX_DELAY);
+        esp_err_t err = esp_event_post(UART_EVENT_READ, len, &buffer, len, portMAX_DELAY);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to post UART read event: %s", esp_err_to_name(err));
+        }
     }
 }
 
@@ -162,4 +191,48 @@ int uart_write(char *buf, size_t len) {
     esp_event_post(UART_EVENT_WRITE, len, buf, len, portMAX_DELAY);
 
     return written;
+}
+
+bool uart_get_gnss_status(uart_gnss_status_t *status) {
+    if (status == NULL) {
+        return false;
+    }
+    
+    // Initialize status structure
+    memset(status, 0, sizeof(uart_gnss_status_t));
+    
+    // Check if UART is initialized
+    status->initialized = (uart_port >= 0);
+    if (!status->initialized) {
+        return true; // Return true even if not initialized, status reflects this
+    }
+    
+    status->port = uart_port;
+    
+    // Get buffered data length
+    esp_err_t err = uart_get_buffered_data_len(uart_port, (size_t *)&status->buffered_data_len);
+    if (err != ESP_OK) {
+        status->buffered_data_len = -1;
+    }
+    
+    // Get stream statistics
+    if (stream_stats != NULL) {
+        stream_stats_values_t values;
+        stream_stats_values(stream_stats, &values);
+        status->total_bytes_in = values.total_in;
+        status->total_bytes_out = values.total_out;
+        status->rate_in = values.rate_in;
+        status->rate_out = values.rate_out;
+    }
+    
+    // Consider UART connected if we're receiving data (rate_in > 0 or buffered_data_len > 0)
+    // or if we've received data recently (total_bytes_in > 0)
+    status->connected = (status->rate_in > 0) || 
+                        (status->buffered_data_len > 0) || 
+                        (status->total_bytes_in > 0);
+    
+    // Store last read result
+    status->last_read_result = last_read_result;
+    
+    return true;
 }

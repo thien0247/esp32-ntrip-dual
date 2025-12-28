@@ -74,34 +74,64 @@ static enum auth_method auth_method;
     (strcasecmp(&filename[strlen(filename) - sizeof(ext) + 1], ext) == 0)
 
 static esp_err_t www_spiffs_init() {
+    // Force log immediately
+    printf("[WEB] === www_spiffs_init() called ===\n");
+    ESP_LOGI(TAG, "=== www_spiffs_init() called ===");
     ESP_LOGI(TAG, "Initializing SPIFFS...");
+    ESP_LOGI(TAG, "Partition label: %s", WWW_PARTITION_LABEL);
+    ESP_LOGI(TAG, "Base path: %s", WWW_PARTITION_PATH);
+    fflush(stdout);
 
     esp_vfs_spiffs_conf_t conf = {
             .base_path = WWW_PARTITION_PATH,
             .partition_label = WWW_PARTITION_LABEL,
             .max_files = 10,
-            .format_if_mount_failed = false
+            .format_if_mount_failed = true  // Format if mount failed to allow empty partition
     };
 
+    printf("[WEB] Calling esp_vfs_spiffs_register()...\n");
+    fflush(stdout);
+    ESP_LOGI(TAG, "Calling esp_vfs_spiffs_register()...");
     esp_err_t ret = esp_vfs_spiffs_register(&conf);
+    printf("[WEB] esp_vfs_spiffs_register() returned: %d (%s)\n", ret, esp_err_to_name(ret));
+    fflush(stdout);
+    
     if (ret != ESP_OK) {
         if (ret == ESP_FAIL) {
             ESP_LOGE(TAG, "Failed to mount or format filesystem");
+            printf("[WEB] ERROR: Failed to mount or format filesystem\n");
         } else if (ret == ESP_ERR_NOT_FOUND) {
             ESP_LOGE(TAG, "Failed to find SPIFFS partition");
+            printf("[WEB] ERROR: Failed to find SPIFFS partition 'www'\n");
         } else {
             ESP_LOGE(TAG, "Failed to initialize SPIFFS (%s)", esp_err_to_name(ret));
+            printf("[WEB] ERROR: Failed to initialize SPIFFS: %s\n", esp_err_to_name(ret));
         }
+        fflush(stdout);
         return ESP_FAIL;
     }
+    
+    printf("[WEB] SPIFFS registered successfully\n");
+    fflush(stdout);
+    ESP_LOGI(TAG, "SPIFFS registered successfully");
 
+    printf("[WEB] Getting SPIFFS info...\n");
+    fflush(stdout);
     size_t total = 0, used = 0;
     ret = esp_spiffs_info(WWW_PARTITION_LABEL, &total, &used);
+    printf("[WEB] esp_spiffs_info() returned: %d\n", ret);
+    fflush(stdout);
+    
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to get SPIFFS partition information (%s)", esp_err_to_name(ret));
+        printf("[WEB] ERROR: Failed to get SPIFFS info: %s\n", esp_err_to_name(ret));
+        fflush(stdout);
         return ESP_FAIL;
     }
 
+    printf("[WEB] SPIFFS: total=%d bytes, used=%d bytes (%.1f%%)\n", 
+           total, used, (used * 100.0) / total);
+    fflush(stdout);
     ESP_LOGI(TAG, "SPIFFS: total=%d bytes, used=%d bytes (%.1f%%)", 
              total, used, (used * 100.0) / total);
     
@@ -119,10 +149,17 @@ static esp_err_t www_spiffs_init() {
             }
         }
         closedir(dir);
+        printf("[WEB] Directory listing completed\n");
+        fflush(stdout);
     } else {
         ESP_LOGE(TAG, "Failed to open directory %s", WWW_PARTITION_PATH);
+        printf("[WEB] ERROR: Failed to open directory %s (errno: %d)\n", WWW_PARTITION_PATH, errno);
+        fflush(stdout);
     }
     
+    printf("[WEB] www_spiffs_init() completed successfully\n");
+    fflush(stdout);
+    ESP_LOGI(TAG, "www_spiffs_init() completed successfully");
     return ESP_OK;
 }
 
@@ -251,8 +288,16 @@ static esp_err_t hotspot_auth(httpd_req_t *req) {
 }
 
 static esp_err_t check_auth(httpd_req_t *req) {
-    if (auth_method == AUTH_METHOD_HOTSPOT) return hotspot_auth(req);
-    if (auth_method == AUTH_METHOD_BASIC) return basic_auth(req);
+    ESP_LOGD(TAG, "check_auth called, method: %d", auth_method);
+    if (auth_method == AUTH_METHOD_HOTSPOT) {
+        ESP_LOGD(TAG, "Using hotspot authentication");
+        return hotspot_auth(req);
+    }
+    if (auth_method == AUTH_METHOD_BASIC) {
+        ESP_LOGD(TAG, "Using basic authentication");
+        return basic_auth(req);
+    }
+    ESP_LOGD(TAG, "No authentication required (AUTH_METHOD_OPEN)");
     return ESP_OK;
 }
 
@@ -384,7 +429,12 @@ static esp_err_t file_check_etag_hash(httpd_req_t *req, char *file_hash_path, ch
 }
 
 static esp_err_t file_get_handler(httpd_req_t *req) {
-    if (check_auth(req) == ESP_FAIL) return ESP_FAIL;
+    ESP_LOGI(TAG, "file_get_handler called for URI: %s", req->uri);
+    
+    if (check_auth(req) == ESP_FAIL) {
+        ESP_LOGW(TAG, "Authentication failed for URI: %s", req->uri);
+        return ESP_FAIL;
+    }
 
     ESP_LOGI(TAG, "File request for URI: %s", req->uri);
 
@@ -403,10 +453,14 @@ static esp_err_t file_get_handler(httpd_req_t *req) {
     
     ESP_LOGI(TAG, "Extracted file path: %s", file_path);
 
-    // If name has trailing '/', respond with index page
-    if (file_name[strlen(file_name) - 1] == '/' && strlen(file_name) + strlen("index.html") < FILE_PATH_MAX) {
-        strlcat(file_name, "index.html", FILE_PATH_MAX);
-
+    // If name has trailing '/' or empty, respond with index page
+    if ((strlen(file_name) == 0 || file_name[strlen(file_name) - 1] == '/') && 
+        strlen(file_name) + strlen("index.html") < FILE_PATH_MAX) {
+        if (strlen(file_name) == 0) {
+            strlcpy(file_name, "index.html", FILE_PATH_MAX);
+        } else {
+            strlcat(file_name, "index.html", FILE_PATH_MAX);
+        }
         httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     }
 
@@ -414,11 +468,38 @@ static esp_err_t file_get_handler(httpd_req_t *req) {
 
     // Check if file exists
     ESP_LOGI(TAG, "Checking if file exists: %s", file_path);
-    ERROR_ACTION(TAG, stat(file_path, &file_stat) == -1, {
+    if (stat(file_path, &file_stat) == -1) {
         ESP_LOGE(TAG, "File not found: %s (errno: %d, %s)", file_path, errno, strerror(errno));
+        
+        // If index.html not found, return default page instead of 404
+        if (strstr(file_path, "index.html") != NULL) {
+            ESP_LOGW(TAG, "index.html not found, returning default page");
+            const char *default_page = 
+                "<!DOCTYPE html><html><head><title>ESP32 NTRIP Duo</title>"
+                "<meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+                "</head><body style='font-family: Arial, sans-serif; padding: 20px;'>"
+                "<h1>ESP32 NTRIP Duo</h1>"
+                "<p><strong>Web interface files not found.</strong></p>"
+                "<p>Please flash <code>www.bin</code> to the www partition (offset 0x320000).</p>"
+                "<hr>"
+                "<h2>Available Endpoints:</h2>"
+                "<ul>"
+                "<li><a href='/test'>/test</a> - Check SPIFFS status</li>"
+                "<li><a href='/config'>/config</a> - Device configuration</li>"
+                "<li><a href='/status'>/status</a> - Device status</li>"
+                "<li><a href='/log'>/log</a> - System logs</li>"
+                "</ul>"
+                "<hr>"
+                "<p><small>Firmware version: 1.0.7</small></p>"
+                "</body></html>";
+            httpd_resp_set_type(req, "text/html");
+            esp_err_t ret = httpd_resp_send(req, default_page, HTTPD_RESP_USE_STRLEN);
+            return ret;
+        }
+        
         httpd_resp_send_404(req);
         return ESP_FAIL;
-    }, "Could not stat file %s", file_path)
+    }
     
     ESP_LOGI(TAG, "File found: %s (%ld bytes)", file_path, file_stat.st_size);
 
@@ -911,11 +992,58 @@ static esp_err_t test_spiffs_handler(httpd_req_t *req) {
 }
 
 static esp_err_t root_redirect_handler(httpd_req_t *req) {
-    ESP_LOGI(TAG, "Root path requested, redirecting to /index.html");
-    httpd_resp_set_status(req, "301 Moved Permanently");
-    httpd_resp_set_hdr(req, "Location", "/index.html");
-    httpd_resp_send(req, NULL, 0);
-    return ESP_OK;
+    ESP_LOGI(TAG, "=== Root handler called ===");
+    ESP_LOGI(TAG, "URI: %s", req->uri);
+    
+    // Check authentication
+    if (check_auth(req) == ESP_FAIL) {
+        ESP_LOGW(TAG, "Authentication failed for root path");
+        return ESP_FAIL;
+    }
+    
+    ESP_LOGI(TAG, "Authentication passed, checking if index.html exists...");
+    
+    // Check if index.html exists in SPIFFS
+    char index_path[FILE_PATH_MAX];
+    snprintf(index_path, sizeof(index_path), "%s/index.html", WWW_PARTITION_PATH);
+    struct stat st;
+    if (stat(index_path, &st) == 0) {
+        ESP_LOGI(TAG, "index.html found (%ld bytes), redirecting...", st.st_size);
+        httpd_resp_set_status(req, "301 Moved Permanently");
+        httpd_resp_set_hdr(req, "Location", "/index.html");
+        esp_err_t ret = httpd_resp_send(req, NULL, 0);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to send redirect: %s", esp_err_to_name(ret));
+        }
+        return ret;
+    } else {
+        // index.html not found, return a simple HTML page
+        ESP_LOGW(TAG, "index.html not found (errno: %d), returning default page", errno);
+        const char *default_page = 
+            "<!DOCTYPE html><html><head><title>ESP32 NTRIP Duo</title>"
+            "<meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+            "</head><body style='font-family: Arial, sans-serif; padding: 20px;'>"
+            "<h1>ESP32 NTRIP Duo</h1>"
+            "<p><strong>Web interface files not found.</strong></p>"
+            "<p>Please flash <code>www.bin</code> to the www partition (offset 0x320000).</p>"
+            "<hr>"
+            "<h2>Available Endpoints:</h2>"
+            "<ul>"
+            "<li><a href='/test'>/test</a> - Check SPIFFS status</li>"
+            "<li><a href='/config'>/config</a> - Device configuration</li>"
+            "<li><a href='/status'>/status</a> - Device status</li>"
+            "<li><a href='/log'>/log</a> - System logs</li>"
+            "</ul>"
+            "<hr>"
+            "<p><small>Firmware version: 1.0.7</small></p>"
+            "</body></html>";
+        httpd_resp_set_type(req, "text/html");
+        esp_err_t ret = httpd_resp_send(req, default_page, HTTPD_RESP_USE_STRLEN);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to send default page: %s", esp_err_to_name(ret));
+        }
+        return ret;
+    }
 }
 
 static esp_err_t register_uri_handler(httpd_handle_t server, const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *r)) {
@@ -924,7 +1052,13 @@ static esp_err_t register_uri_handler(httpd_handle_t server, const char *path, h
             .method     = method,
             .handler    = handler
     };
-    return httpd_register_uri_handler(server, &uri_config_get);
+    esp_err_t ret = httpd_register_uri_handler(server, &uri_config_get);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to register URI handler for %s: %s", path, esp_err_to_name(ret));
+    } else {
+        ESP_LOGD(TAG, "Registered URI handler: %s (method: %d)", path, method);
+    }
+    return ret;
 }
 
 static httpd_handle_t web_server_start(void)
@@ -947,30 +1081,69 @@ static httpd_handle_t web_server_start(void)
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     // Start the httpd server
-    ESP_LOGI(TAG, "Starting server on port: '%d'", config.server_port);
-    if (httpd_start(&server, &config) == ESP_OK) {
-        // Register test endpoint for SPIFFS debugging
-        register_uri_handler(server, "/test", HTTP_GET, test_spiffs_handler);
-        
-        // Register root handler first for explicit / requests
-        register_uri_handler(server, "/", HTTP_GET, root_redirect_handler);
-        
-        register_uri_handler(server, "/config", HTTP_GET, config_get_handler);
-        register_uri_handler(server, "/config", HTTP_POST, config_post_handler);
-        register_uri_handler(server, "/status", HTTP_GET, status_get_handler);
-
-        register_uri_handler(server, "/log", HTTP_GET, log_get_handler);
-        register_uri_handler(server, "/core_dump", HTTP_GET, core_dump_get_handler);
-        register_uri_handler(server, "/heap_info", HTTP_GET, heap_info_get_handler);
-
-        register_uri_handler(server, "/wifi/scan", HTTP_GET, wifi_scan_get_handler);
-        register_uri_handler(server, "/serial/send", HTTP_POST, serial_command_post_handler);
-        register_uri_handler(server, "/sdlog/status", HTTP_GET, sd_log_status_handler);
-        register_uri_handler(server, "/sdlog/toggle", HTTP_POST, sd_log_toggle_handler);
-
-        // Wildcard handler for all files - MUST be last
-        register_uri_handler(server, "/*", HTTP_GET, file_get_handler);
+    ESP_LOGI(TAG, "Starting HTTP server on port: '%d'", config.server_port);
+    ESP_LOGI(TAG, "Server config: max_uri_handlers=%d, uri_match_fn=wildcard", config.max_uri_handlers);
+    
+    esp_err_t start_ret = httpd_start(&server, &config);
+    if (start_ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start HTTP server: %s", esp_err_to_name(start_ret));
+        ESP_LOGE(TAG, "Error code: %d", start_ret);
+        return NULL;
     }
+    
+    ESP_LOGI(TAG, "HTTP server started successfully (handle: %p)", server);
+    ESP_LOGI(TAG, "Registering URI handlers...");
+    
+    // Register test endpoint for SPIFFS debugging
+    if (register_uri_handler(server, "/test", HTTP_GET, test_spiffs_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /test handler");
+    }
+    
+    // Register root handler first for explicit / requests
+    if (register_uri_handler(server, "/", HTTP_GET, root_redirect_handler) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to register root handler - this is critical!");
+    }
+    
+    if (register_uri_handler(server, "/config", HTTP_GET, config_get_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /config GET handler");
+    }
+    if (register_uri_handler(server, "/config", HTTP_POST, config_post_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /config POST handler");
+    }
+    if (register_uri_handler(server, "/status", HTTP_GET, status_get_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /status handler");
+    }
+
+    if (register_uri_handler(server, "/log", HTTP_GET, log_get_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /log handler");
+    }
+    if (register_uri_handler(server, "/core_dump", HTTP_GET, core_dump_get_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /core_dump handler");
+    }
+    if (register_uri_handler(server, "/heap_info", HTTP_GET, heap_info_get_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /heap_info handler");
+    }
+
+    if (register_uri_handler(server, "/wifi/scan", HTTP_GET, wifi_scan_get_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /wifi/scan handler");
+    }
+    if (register_uri_handler(server, "/serial/send", HTTP_POST, serial_command_post_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /serial/send handler");
+    }
+    if (register_uri_handler(server, "/sdlog/status", HTTP_GET, sd_log_status_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /sdlog/status handler");
+    }
+    if (register_uri_handler(server, "/sdlog/toggle", HTTP_POST, sd_log_toggle_handler) != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to register /sdlog/toggle handler");
+    }
+
+    // Wildcard handler for all files - MUST be last
+    if (register_uri_handler(server, "/*", HTTP_GET, file_get_handler) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to register wildcard /* handler - this is critical!");
+    }
+    
+    ESP_LOGI(TAG, "URI handlers registration completed");
+    ESP_LOGI(TAG, "Web server is ready. Access at http://192.168.4.1 or http://<device-ip>");
 
     if (server == NULL) {
         ESP_LOGE(TAG, "Could not start server");
@@ -988,19 +1161,48 @@ static httpd_handle_t web_server_start(void)
 }
 
 void web_server_init() {
+    // Force log immediately to ensure it's visible
+    printf("[WEB] === Starting web server initialization ===\n");
+    ESP_LOGI(TAG, "=== Starting web server initialization ===");
+    fflush(stdout);
+    
+    ESP_LOGI(TAG, "Calling www_spiffs_init()...");
+    printf("[WEB] About to call www_spiffs_init()\n");
+    fflush(stdout);
     esp_err_t ret = www_spiffs_init();
+    printf("[WEB] www_spiffs_init() returned: %d\n", ret);
+    fflush(stdout);
+    
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "SPIFFS initialization failed! Web interface will not work.");
         ESP_LOGE(TAG, "Error: %s (%d)", esp_err_to_name(ret), ret);
-        // Continue anyway to start the server
+        printf("[WEB] ERROR: SPIFFS init failed: %s (%d)\n", esp_err_to_name(ret), ret);
+        ESP_LOGW(TAG, "Continuing to start server anyway - some features may not work");
+        printf("[WEB] Continuing to start server anyway...\n");
+        fflush(stdout);
     } else {
         ESP_LOGI(TAG, "SPIFFS initialized successfully");
+        printf("[WEB] SPIFFS initialized successfully\n");
+        fflush(stdout);
     }
     
+    ESP_LOGI(TAG, "Starting HTTP server...");
+    printf("[WEB] About to call web_server_start()\n");
+    fflush(stdout);
     httpd_handle_t server = web_server_start();
+    printf("[WEB] web_server_start() returned: %p\n", server);
+    fflush(stdout);
+    
     if (server == NULL) {
-        ESP_LOGE(TAG, "Failed to start web server");
+        ESP_LOGE(TAG, "CRITICAL: Failed to start web server!");
+        ESP_LOGE(TAG, "Web interface will not be accessible");
+        printf("[WEB] CRITICAL: Failed to start web server!\n");
+        fflush(stdout);
     } else {
-        ESP_LOGI(TAG, "Web server started successfully");
+        ESP_LOGI(TAG, "=== Web server started successfully ===");
+        ESP_LOGI(TAG, "Server is ready to accept connections");
+        printf("[WEB] === Web server started successfully ===\n");
+        printf("[WEB] Server handle: %p\n", server);
+        fflush(stdout);
     }
 }
